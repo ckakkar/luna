@@ -64,8 +64,14 @@ public final class Display: Identifiable {
     @ObservationIgnored let app: AppSettings
     @ObservationIgnored let store: DisplayStore
     @ObservationIgnored var ddc: DDCChannel? {
-        didSet { ddc?.timing = settings.slowDDC ? .slow : .normal }
+        didSet {
+            ddc?.timing = settings.slowDDC ? .slow : .normal
+            lastWrites.removeAll()
+        }
     }
+    /// The last value written to each control and when, so a glide that keeps landing on the same step (a slow
+    /// change over a monitor's 0–100) doesn't send it again 30 times a second.
+    @ObservationIgnored private var lastWrites: [UInt8: (value: UInt16, at: Date)] = [:]
     @ObservationIgnored private var ddcMaximum: [UInt8: UInt16] = [:]
     /// XDR without a colour table: the multiply overlay (fallback).
     @ObservationIgnored private var edr: EDROverlay?
@@ -377,6 +383,7 @@ public final class Display: Identifiable {
 
     /// Pushes the current state to the hardware and overlays again, e.g. after waking.
     public func reapply() {
+        lastWrites.removeAll()
         applyBrightness()
         // Monitors can wake with their sound reset: put mute back too, the way it was done.
         if muted {
@@ -551,10 +558,21 @@ public final class Display: Identifiable {
 
     /// Brightness goes over DDC only when DDC drives the backlight. Volume, contrast and input go whenever the
     /// monitor has a channel, whatever controls its brightness (macOS, or software dimming).
-    private func writeDDC(_ vcp: UInt8, _ fraction: Double) {
+    ///
+    /// The same value again within a second is skipped, unless that write failed; after a second it goes out
+    /// again anyway, in case the monitor's own buttons changed it meanwhile. `reapply` (waking) always writes.
+    private func writeDDC(_ vcp: UInt8, _ fraction: Double, force: Bool = false) {
         guard let ddc, vcp != VCP.brightness || control == .ddc else { return }
         let maximum = Double(ddcMaximum[vcp] ?? 100)
-        ddc.write(vcp, value: UInt16((fraction.clamped(to: 0...1) * maximum).rounded()))
+        let value = UInt16((fraction.clamped(to: 0...1) * maximum).rounded())
+        let now = Date()
+        if !force, let last = lastWrites[vcp], last.value == value, now.timeIntervalSince(last.at) < 1,
+            !ddc.lastWriteFailed(vcp)
+        {
+            return
+        }
+        lastWrites[vcp] = (value, now)
+        ddc.write(vcp, value: value)
     }
 
     /// The built-in or Apple display's brightness changed outside Luna (keys, Control Center, ambient light).
@@ -632,12 +650,19 @@ public final class Display: Identifiable {
         let inputReply = await ddc.read(VCP.inputSource)
         if case let .value(current, _) = inputReply, untouched(VCP.inputSource) {
             input = current & 0xFF
+        } else if inputReply == .unsupported, untouched(VCP.inputSource) {
+            // It says it has no input control (now): an input it reported before no longer counts.
+            input = nil
         }
         if muteReply != .invalid || inputReply != .invalid { responsive = true }
         ddcResponsive = responsive
 
         let answered = brightness != nil || hasContrast || hasVolume || hasMute || input != nil
-        hasInput = answered
+        // Many monitors switch inputs without reporting the current one, so any answer offers Input, unless the
+        // monitor says outright that it has no input control.
+        hasInput = input != nil || (answered && inputReply != .unsupported)
+        // What the monitor reports now is what it has: the next write goes out even if Luna sent it before.
+        lastWrites.removeAll()
         // A monitor that doesn't answer at all is dimmed in software, and so is one that says outright it has
         // no brightness control (its volume or input may still work over DDC). One that answers with null
         // messages keeps hardware control: those usually obey writes even though they won't report values.

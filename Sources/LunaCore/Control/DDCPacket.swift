@@ -60,16 +60,28 @@ public enum DDCPacket {
 
     /// Parses `[0x6E, 0x88, 0x02, result, vcp, type, maxHigh, maxLow, curHigh, curLow, checksum]`.
     /// The checksum is computed as if the host sat at 0x50.
+    /// Anything else (another source, another length, a result code other than 0 or 1) is `.invalid`, so it's
+    /// retried rather than believed.
     public static func parseReply(_ bytes: [UInt8], vcp: UInt8) -> Reply {
-        if bytes.count >= 3, bytes[1] == 0x80, checksum([bytes[0], bytes[1]], seed: 0x50) == bytes[2] { return .null }
+        if bytes.count >= 3, bytes[0] == displayAddress, bytes[1] == 0x80,
+            checksum([bytes[0], bytes[1]], seed: 0x50) == bytes[2]
+        {
+            return .null
+        }
         guard bytes.count >= replyLength else { return .invalid }
         let reply = Array(bytes.prefix(replyLength))
-        guard checksum(Array(reply[0..<10]), seed: 0x50) == reply[10],
+        guard reply[0] == displayAddress, reply[1] == 0x88, checksum(Array(reply[0..<10]), seed: 0x50) == reply[10],
             reply[2] == 0x02, reply[4] == vcp
         else { return .invalid }
-        guard reply[3] == 0x00 else { return .unsupported }
-        let maximum = UInt16(reply[6]) << 8 | UInt16(reply[7])
-        let current = UInt16(reply[8]) << 8 | UInt16(reply[9])
-        return .value(current: current, maximum: maximum)
+        switch reply[3] {
+        case 0x00:
+            let maximum = UInt16(reply[6]) << 8 | UInt16(reply[7])
+            let current = UInt16(reply[8]) << 8 | UInt16(reply[9])
+            return .value(current: current, maximum: maximum)
+        case 0x01:
+            return .unsupported
+        default:
+            return .invalid
+        }
     }
 }

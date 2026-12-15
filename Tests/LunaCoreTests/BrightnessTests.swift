@@ -126,7 +126,11 @@ import Testing
         var curve = Curve(from: 0.35, to: 0.9)
         curve.learn(x: 0.02, y: 0.1)
         curve.learn(x: 0.99, y: 1)
-        #expect(curve.points.map(\.y) == [0.1, 1])
+        // The ends move, and the curve comes back to exactly what was chosen at that light.
+        #expect(curve.points.first?.y == 0.1)
+        #expect(curve.points.last?.y == 1)
+        #expect(curve.value(at: 0.02) == 0.1)
+        #expect(curve.value(at: 0.99) == 1)
     }
 
     @Test func endsFollowToKeepItRising() {

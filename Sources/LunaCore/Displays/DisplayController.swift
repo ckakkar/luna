@@ -75,8 +75,7 @@ public final class DisplayController {
         guard !isPreview else { return }
         // Clear any dimming a previous run left behind (if it didn't quit cleanly).
         CGDisplayRestoreColorSyncSettings()
-        for id in settings.disabledDisplays { DisplayPower.setEnabled(true, display: id) }
-        settings.disabledDisplays = []
+        restoreDisplaysTurnedOff()
 
         DisplayControllerRegistry.current = self
         CGDisplayRegisterReconfigurationCallback(displayReconfigured, nil)
@@ -93,9 +92,38 @@ public final class DisplayController {
             workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { self.didWake() }
             },
+            // Travelling: Sun's guess from the time zone moves with it.
+            center.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    NSTimeZone.resetSystemTimeZone()
+                    self.auto.update()
+                }
+            },
         ]
         refresh()
         updateCorners()
+    }
+
+    /// Turns back on the displays a previous run left off. One that won't come back stays listed, with its
+    /// Turn On row, for a few launches; after that it has most likely gone for good (and macOS turns a display
+    /// on again when it's plugged back in).
+    func restoreDisplaysTurnedOff() {
+        var failed: [CGDirectDisplayID] = []
+        for id in settings.disabledDisplays where !setDisplayEnabled(true, id) {
+            if settings.failedRestores.filter({ $0 == id }).count < Self.restoreLaunches - 1 { failed.append(id) }
+        }
+        settings.failedRestores = settings.failedRestores.filter(failed.contains) + failed
+        settings.disabledDisplays = failed
+        disabled = failed.map { DisabledDisplay(id: $0, name: "Display") }
+    }
+
+    static let restoreLaunches = 3
+
+    /// Retry counts belong to one incident: a display back on (or turned off afresh) starts from zero.
+    private func forgetFailedRestores(except kept: [CGDirectDisplayID]) {
+        if settings.failedRestores.contains(where: { !kept.contains($0) }) {
+            settings.failedRestores.removeAll { !kept.contains($0) }
+        }
     }
 
     /// Leaves every display as macOS would have it: undimmed, no overlays, nothing turned off.
@@ -103,8 +131,10 @@ public final class DisplayController {
         for display in displays { display.detach() }
         Dimmer.shared.resetAll()
         corners.hide()
-        for item in disabled { _ = setDisplayEnabled(true, item.id) }
-        settings.disabledDisplays = []
+        // One that won't turn back on stays on the list, so the next launch tries again.
+        settings.disabledDisplays = settings.disabledDisplays.filter { !setDisplayEnabled(true, $0) }
+        disabled.removeAll { !settings.disabledDisplays.contains($0.id) }
+        forgetFailedRestores(except: settings.disabledDisplays)
         auto.stop()
         for observer in brightnessObservers.values { observer.stop() }
         brightnessObservers.removeAll()
@@ -162,7 +192,12 @@ public final class DisplayController {
                 display.identity.vendor ?? 0, display.identity.product ?? 0,
                 display.ddc != nil ? " with a DDC channel" : "")
         }
+        // Back on by other means (unplugged and plugged in again, or macOS woke it): nothing left to restore.
         disabled.removeAll { item in active.contains(item.id) }
+        if settings.disabledDisplays.contains(where: active.contains) {
+            settings.disabledDisplays.removeAll(where: active.contains)
+        }
+        forgetFailedRestores(except: settings.disabledDisplays)
         for display in displays { display.screenChanged() }
         for display in added {
             adopt(display)
@@ -292,14 +327,21 @@ public final class DisplayController {
 
     // MARK: All displays
 
-    /// The "All displays" slider: the average position, and moving it moves every display.
-    public var averagePosition: Double {
-        guard !displays.isEmpty else { return 0 }
-        return displays.map(\.position).reduce(0, +) / Double(displays.count)
+    /// The "All displays" slider's level: the displays' average, with XDR counting as 100%. One scale for every
+    /// display, so 50% here means 50% on each card, whatever each display's own slider looks like.
+    public var groupLevel: Level {
+        guard !displays.isEmpty else { return Level(brightness: 0) }
+        let total = displays.map { min($0.level.signed, 1) }.reduce(0, +)
+        return Level(signed: total / Double(displays.count))
     }
 
-    public func setAllPositions(_ position: Double) {
-        for display in displays { display.setPosition(position) }
+    /// The "All displays" slider's track: dimming below 0% when that's allowed, never XDR.
+    public var groupZones: SliderZones { SliderZones(dimming: settings.allowDimming, xdr: false) }
+
+    /// Moves every display to the same level. Displays in XDR come down into the normal range.
+    public func setGroupLevel(_ level: Level) {
+        let level = Level(dim: level.dim, brightness: level.brightness)
+        for display in displays { display.setLevel(level) }
     }
 
     /// After "Dim below 0%" is turned off nothing may stay dimmed: displays below 0% go to 0%.
@@ -322,10 +364,12 @@ public final class DisplayController {
     public func turnOff(_ display: Display) {
         guard canTurnOff(display) else { return }
         let item = DisabledDisplay(id: display.id, name: display.name)
-        display.detach()
+        // If macOS refuses, the display carries on exactly as it was (a glide included).
         if setDisplayEnabled(false, display.id) {
+            display.detach()
             disabled.append(item)
             settings.disabledDisplays.append(item.id)
+            settings.failedRestores.removeAll { $0 == item.id }
             // Gone from the panel at once; the refresh confirms it.
             displays.removeAll { $0 === display }
             scheduleRefresh()
@@ -339,6 +383,7 @@ public final class DisplayController {
         guard setDisplayEnabled(true, item.id) else { return false }
         disabled.removeAll { $0.id == item.id }
         settings.disabledDisplays.removeAll { $0 == item.id }
+        settings.failedRestores.removeAll { $0 == item.id }
         scheduleRefresh()
         return true
     }

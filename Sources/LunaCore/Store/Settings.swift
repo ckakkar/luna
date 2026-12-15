@@ -69,7 +69,7 @@ public struct KeyCombo: Codable, Equatable, Hashable, Sendable {
 }
 
 public enum ShortcutAction: String, Codable, CaseIterable, Sendable {
-    case brightnessUp, brightnessDown, toggleXDR, toggleCorners
+    case brightnessUp, brightnessDown, toggleXDR, toggleCorners, openPanel
 }
 
 public struct SavedLocation: Codable, Equatable, Sendable {
@@ -100,9 +100,11 @@ public final class AppSettings {
     public var hasOnboarded: Bool { didSet { save(hasOnboarded, "hasOnboarded") } }
     public var dismissedKeysBanner: Bool { didSet { save(dismissedKeysBanner, "dismissedKeysBanner") } }
     public var location: SavedLocation? { didSet { save(location, "location") } }
-    public var shortcuts: [ShortcutAction: KeyCombo] { didSet { save(shortcuts, "shortcuts") } }
+    public var shortcuts: [ShortcutAction: KeyCombo] { didSet { saveShortcuts() } }
     /// Displays Luna turned off, to turn back on at quit or next launch.
     public var disabledDisplays: [UInt32] { didSet { save(disabledDisplays, "disabledDisplays") } }
+    /// One entry per launch at which a display in `disabledDisplays` wouldn't turn back on.
+    public var failedRestores: [UInt32] { didSet { save(failedRestores, "failedRestores") } }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -120,8 +122,67 @@ public final class AppSettings {
         hasOnboarded = load("hasOnboarded", false)
         dismissedKeysBanner = load("dismissedKeysBanner", false)
         location = load("location", nil)
-        shortcuts = load("shortcuts", [:])
+        shortcuts = Self.loadShortcuts(defaults)
         disabledDisplays = load("disabledDisplays", [])
+        failedRestores = load("failedRestores", [])
+    }
+
+    // MARK: Shortcuts on disk
+
+    /// The actions Luna 0.1.59 and earlier know. Their shortcuts stay under "shortcuts" in the old format: an
+    /// older Luna fails to read that whole entry if it meets an action it doesn't know, and would lose them all.
+    /// Newer actions go under "moreShortcuts", keyed by name, so any version can skip the ones it doesn't know.
+    static let originalActions: [ShortcutAction] = [.brightnessUp, .brightnessDown, .toggleXDR, .toggleCorners]
+
+    private func saveShortcuts() {
+        save(shortcuts.filter { Self.originalActions.contains($0.key) }, "shortcuts")
+        let more = shortcuts.filter { !Self.originalActions.contains($0.key) }
+        save(Dictionary(uniqueKeysWithValues: more.map { ($0.key.rawValue, $0.value) }), "moreShortcuts")
+    }
+
+    static func loadShortcuts(_ defaults: UserDefaults) -> [ShortcutAction: KeyCombo] {
+        var shortcuts: [ShortcutAction: KeyCombo] = [:]
+        // [action, combo, action, combo, …], as JSONEncoder writes a dictionary with enum keys.
+        if let data = defaults.data(forKey: "shortcuts"),
+            let flat = try? JSONSerialization.jsonObject(with: data) as? [Any]
+        {
+            for index in stride(from: 0, to: flat.count - 1, by: 2) {
+                guard let name = flat[index] as? String, let action = ShortcutAction(rawValue: name),
+                    let combo = keyCombo(flat[index + 1])
+                else { continue }
+                shortcuts[action] = combo
+            }
+        }
+        if let data = defaults.data(forKey: "moreShortcuts"),
+            let named = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
+            for (name, value) in named {
+                // An older Luna may have given the same keys to one of its actions meanwhile: that one wins.
+                guard let action = ShortcutAction(rawValue: name), !originalActions.contains(action),
+                    let combo = keyCombo(value), !shortcuts.values.contains(combo)
+                else { continue }
+                shortcuts[action] = combo
+            }
+        }
+        return shortcuts
+    }
+
+    private static func keyCombo(_ value: Any) -> KeyCombo? {
+        // isValidJSONObject first: data(withJSONObject:) raises an exception, not an error, on a bare value.
+        guard JSONSerialization.isValidJSONObject(value), let data = try? JSONSerialization.data(withJSONObject: value)
+        else { return nil }
+        return try? JSONDecoder().decode(KeyCombo.self, from: data)
+    }
+
+    /// Gives `action` a shortcut (nil removes it). A key combination does one thing: another action that had it
+    /// loses it.
+    public func setShortcut(_ combo: KeyCombo?, for action: ShortcutAction) {
+        var shortcuts = self.shortcuts
+        if let combo {
+            for (other, existing) in shortcuts where other != action && existing == combo { shortcuts[other] = nil }
+        }
+        shortcuts[action] = combo
+        self.shortcuts = shortcuts
     }
 
     private func save<T: Encodable>(_ value: T, _ key: String) {

@@ -43,7 +43,7 @@ struct AutoBrightnessPane: View {
                     } else {
                         SettingRow(
                             symbol: "location.slash.fill", color: .gray, title: "Guessing from your time zone",
-                            detail: "Good to within an hour or so of real sunrise and sunset."
+                            detail: "Uses your time zone's main city, which is close enough in most places."
                         ) {
                             Button("Use My Location") { model.controller.auto.requestLocation() }
                                 .buttonStyle(ChipButtonStyle(prominent: true))
@@ -59,15 +59,8 @@ struct AutoBrightnessPane: View {
             ) {
                 SettingRow(symbol: "brain.head.profile", color: .pink, title: "Forget my adjustments") {
                     Button(forgot ? "Forgotten" : "Forget") {
-                        model.controller.store.forgetLearnedCurves()
-                        for display in model.controller.displays {
-                            display.updateSettings {
-                                $0.syncCurve = DisplaySettings().syncCurve
-                                $0.sunCurve = DisplaySettings().sunCurve
-                            }
-                        }
+                        model.controller.auto.forgetAdjustments()
                         forgot = true
-                        model.controller.auto.update()
                     }
                     .buttonStyle(ChipButtonStyle())
                     .disabled(forgot)
@@ -136,14 +129,18 @@ struct DaylightGraph: View {
     var location: SavedLocation
 
     var body: some View {
-        let start = Calendar.current.startOfDay(for: Date())
+        // Midnight to midnight: 23 or 25 hours on the days the clocks change.
+        let today =
+            Calendar.current.dateInterval(of: .day, for: Date())
+            ?? DateInterval(start: Calendar.current.startOfDay(for: Date()), duration: 86400)
+        let start = today.start
         let samples = (0...96).map { i -> Double in
             Solar.daylight(
-                at: start.addingTimeInterval(Double(i) * 900), latitude: location.latitude,
+                at: start.addingTimeInterval(today.duration * Double(i) / 96), latitude: location.latitude,
                 longitude: location.longitude)
         }
-        let now = Date().timeIntervalSince(start) / 86400
-        let (sunrise, sunset) = sunTimes(from: start)
+        let now = (Date().timeIntervalSince(start) / today.duration).clamped(to: 0...1)
+        let (sunrise, sunset) = sunTimes(in: today)
 
         VStack(spacing: 8) {
             Canvas { context, size in
@@ -217,12 +214,12 @@ struct DaylightGraph: View {
             ].compactMap { $0 }.joined(separator: ", "))
     }
 
-    private func sunTimes(from start: Date) -> (Date?, Date?) {
+    private func sunTimes(in day: DateInterval) -> (Date?, Date?) {
         var sunrise: Date?
         var sunset: Date?
-        var previous = Solar.elevation(at: start, latitude: location.latitude, longitude: location.longitude)
-        for minute in stride(from: 5, through: 1440, by: 5) {
-            let date = start.addingTimeInterval(Double(minute) * 60)
+        var previous = Solar.elevation(at: day.start, latitude: location.latitude, longitude: location.longitude)
+        for minute in stride(from: 5, through: Int(day.duration / 60), by: 5) {
+            let date = day.start.addingTimeInterval(Double(minute) * 60)
             let elevation = Solar.elevation(at: date, latitude: location.latitude, longitude: location.longitude)
             if previous < -0.83, elevation >= -0.83, sunrise == nil { sunrise = date }
             if previous >= -0.83, elevation < -0.83 { sunset = date }

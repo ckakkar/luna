@@ -46,9 +46,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.settingsWindow.show(pane)
         }
         model.closePanel = { [weak self] in self?.panel.hide() }
+        panel.onScroll = { [weak self] up, fine in _ = self?.keys.brightness(up: up, fine: fine) }
         model.enableKeys = { [weak self] in self?.keys.requestAccess() }
 
         HotKeys.shared.onAction = { [weak self] action in self?.perform(action) }
+        HotKeys.shared.onRegistered = { [weak self] in self?.model.unavailableShortcuts = HotKeys.shared.unavailable }
         HotKeys.shared.register(settings.shortcuts)
 
         controller.start()
@@ -159,6 +161,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keys.showBrightnessHUD(display)
         case .toggleCorners:
             model.setRoundedCorners(!model.settings.roundedCorners)
+        case .openPanel:
+            panel.toggle()
         }
     }
 

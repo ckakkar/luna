@@ -24,7 +24,12 @@ public enum Solar {
     /// measured against how high the sun gets that day, so winter days still reach full daylight.
     public static func daylight(at date: Date, latitude: Double, longitude: Double) -> Double {
         let elevation = elevation(at: date, latitude: latitude, longitude: longitude)
-        let full = (noonElevation(on: date, latitude: latitude) * 0.6).clamped(to: 4...35)
+        let noon = noonElevation(on: date, latitude: latitude)
+        // "Well up" is 60% of the noon height, between 4° and 35°. Far north or south in winter the sun barely
+        // clears the horizon: the lower bound slides down with the noon sun, so such a day still peaks at full
+        // daylight, and stops just above the horizon, so the peak fades smoothly into polar night.
+        let lowest = min(4, max(noon, 0.5))
+        let full = max(lowest, min(noon * 0.6, 35))
         let start = -6.0  // civil twilight
         let t = ((elevation - start) / (full - start)).clamped(to: 0...1)
         return t * t * (3 - 2 * t)

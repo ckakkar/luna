@@ -37,7 +37,7 @@ To build it yourself instead, see [CONTRIBUTING](CONTRIBUTING.md) (`make install
 
 ## The panel
 
-Click the moon in the menu bar. (Right-click it for Settings and Quit.) The moon fills out as the display under the pointer gets brighter.
+Click the moon in the menu bar. (Right-click it for Settings and Quit.) The moon fills out as the display under the pointer gets brighter. Scroll over the moon to change brightness without opening the panel. It changes the same displays as the brightness keys: the one under the pointer, all of them, or the main one, as set in Settings › General.
 
 Each display has a card:
 
@@ -50,7 +50,7 @@ Each display has a card:
 | **⋯** | Contrast (for monitors that have it) and a shortcut to that display's settings. |
 | **⏻** | [Turn the display off](#turning-a-display-off) (with more than one display). |
 
-With more than one display, **All displays** at the top moves them all together. Below the cards: [**Auto**](#auto-brightness) brightness and [**Rounded corners**](#rounded-corners).
+With more than one display, **All displays** at the top moves them all together, on the same 0–100% scale as each card (a display in XDR comes down to that level). Below the cards: [**Auto**](#auto-brightness) brightness and [**Rounded corners**](#rounded-corners).
 
 Controls appear only when a display supports them. A monitor that doesn't speak DDC/CI gets just a brightness slider, which dims it in software.
 
@@ -72,7 +72,7 @@ Luna can take over the keyboard's brightness and volume keys, so they work on ev
 - **Volume keys** change a monitor's speakers when sound plays through the monitor (HDMI or DisplayPort audio), which macOS can't adjust itself. Otherwise they're left to macOS.
 - **⌥⇧ + key**: quarter steps, as in macOS.
 
-**Shortcuts** for **Brighter**, **Dimmer**, **XDR on/off** and **Rounded corners on/off** can be set in Settings › Keyboard: click **Record Shortcut** and press the keys (Esc cancels, Delete clears). They work in any app and need no permission.
+**Shortcuts** for **Brighter**, **Dimmer**, **XDR on/off**, **Rounded corners on/off** and **Open Luna** can be set in Settings › Keyboard: click **Record** and press the keys (Esc cancels, Delete clears). They work in any app and need no permission. A key combination does one thing: recording it for another action moves it. If another app already has it, Settings says so. **Open Luna** helps when a crowded menu bar hides the moon: the panel then opens at the top right of the screen.
 
 ## Auto brightness
 
@@ -84,7 +84,7 @@ Luna can take over the keyboard's brightness and volume keys, so they work on ev
 
 **It learns.** While auto brightness is on, move any display's slider and Luna remembers that point: next time it's that bright in the room (or that time of day), the display goes where you put it. Settings › Auto Brightness › **Forget my adjustments** starts over.
 
-For **Sun**, Luna guesses your location from your time zone (good to within an hour or so of real sunrise). Click **Use my location** in the panel or Settings to use the real one; macOS asks once. Settings shows today's daylight curve with sunrise and sunset.
+For **Sun**, Luna guesses your location from your time zone: it uses the zone's main city, which is close enough in most places, and follows you when you travel. Click **Use my location** in the panel or Settings to use the real one; macOS asks once. Settings shows today's daylight curve with sunrise and sunset.
 
 A display you've dimmed below 0% or pushed into XDR is left alone by auto brightness until you bring it back into the normal range.
 
@@ -96,7 +96,7 @@ Rounds the corners of every screen, like a MacBook's display: nice on monitors w
 
 ## Turning a display off
 
-With two or more displays, **⏻** on a card turns that display off as if it were unplugged: windows move to the others and the GPU stops driving it. It shows in the panel as *Turned off* with **Turn On**. Displays come back on when you quit Luna, when it next starts, after a restart, or if you unplug and replug them. Luna never offers this for your last display.
+With two or more displays, **⏻** on a card turns that display off as if it were unplugged: windows move to the others and the GPU stops driving it. It shows in the panel as *Turned off* with **Turn On**. Displays come back on when you quit Luna, when it next starts, after a restart, or if you unplug and replug them. If a display won't come back when Luna quits, Luna tries again at its next start and shows **Turn On** for it, for up to three starts (after that the display has most likely gone for good; plugging it back in turns it on). Luna never offers this for your last display.
 
 ## Settings
 
