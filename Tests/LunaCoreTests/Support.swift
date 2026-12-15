@@ -13,6 +13,8 @@ final class FakeTransport: DDCTransport, @unchecked Sendable {
     /// Codes the monitor says it doesn't have (result code 1).
     var unsupported: Set<UInt8> = []
     var readDelay: useconds_t
+    /// Every write fails, like a monitor that's asleep or unplugged.
+    var failWrites = false
     let name: String
     let log: WriteLog?
 
@@ -31,6 +33,7 @@ final class FakeTransport: DDCTransport, @unchecked Sendable {
         // Set VCP: [0x84, 0x03, vcp, high, low, checksum]
         let vcp = packet[2]
         let value = UInt16(packet[3]) << 8 | UInt16(packet[4])
+        if lock.withLock({ failWrites }) { return false }
         lock.withLock {
             _writes.append((vcp, value))
             if let (_, maximum) = values[vcp] { values[vcp] = (value, maximum) }

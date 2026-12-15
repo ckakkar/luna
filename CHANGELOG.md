@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- **Scroll over the menu bar moon** to change brightness, like the brightness keys (fine steps on a trackpad).
+- **Scroll over the menu bar moon** to change brightness, like the brightness keys: the same displays, fine steps on a trackpad.
 - **An Open Luna shortcut** (Settings › Keyboard). When a crowded menu bar hides the moon, the panel opens at the top right of the screen.
 - **Keyboard control of the panel.** Tab to a slider and use the arrow keys (⌥ for fine steps), with a capsule focus ring. A click hands control back to the mouse.
 - **Developer tools:**
@@ -42,7 +42,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 From a third review (Codex's audit, with a test for each fix):
-- **Turning displays back on:** if a display wouldn't turn back on when Luna quit, Luna forgot it and the next launch couldn't restore it. It now keeps trying, and keeps the **Turn On** row. A **Turn Off** that macOS refuses no longer interrupts the display's brightness.
+- **Turning displays back on:** if a display wouldn't turn back on when Luna quit, Luna forgot it and the next launch couldn't restore it. It now tries again at the next start (up to three), with a **Turn On** row meanwhile. A **Turn Off** that macOS refuses no longer interrupts the display's brightness.
 - **All displays:** it mixed up each display's own scale, so 85% could push a display in XDR to 193%, and cards at 50% read 53%. It now uses one 0–100% scale.
 - **Auto brightness:**
   - An adjustment made just before switching modes, or before **Forget**, was learned afterwards anyway (in the wrong mode, or undoing Forget).

@@ -37,7 +37,7 @@ To build it yourself instead, see [CONTRIBUTING](CONTRIBUTING.md) (`make install
 
 ## The panel
 
-Click the moon in the menu bar. (Right-click it for Settings and Quit.) The moon fills out as the display under the pointer gets brighter. Scroll over the moon to change that display's brightness without opening the panel.
+Click the moon in the menu bar. (Right-click it for Settings and Quit.) The moon fills out as the display under the pointer gets brighter. Scroll over the moon to change brightness without opening the panel, like the brightness keys: the display under the pointer, or all of them, as set in Settings › General.
 
 Each display has a card:
 
@@ -96,7 +96,7 @@ Rounds the corners of every screen, like a MacBook's display: nice on monitors w
 
 ## Turning a display off
 
-With two or more displays, **⏻** on a card turns that display off as if it were unplugged: windows move to the others and the GPU stops driving it. It shows in the panel as *Turned off* with **Turn On**. Displays come back on when you quit Luna, when it next starts, after a restart, or if you unplug and replug them. If a display won't come back when Luna quits, Luna tries again at its next start and keeps showing **Turn On** until it does. Luna never offers this for your last display.
+With two or more displays, **⏻** on a card turns that display off as if it were unplugged: windows move to the others and the GPU stops driving it. It shows in the panel as *Turned off* with **Turn On**. Displays come back on when you quit Luna, when it next starts, after a restart, or if you unplug and replug them. If a display won't come back when Luna quits, Luna tries again at its next start and shows **Turn On** for it, for up to three starts (after that the display has most likely gone for good; plugging it back in turns it on). Luna never offers this for your last display.
 
 ## Settings
 

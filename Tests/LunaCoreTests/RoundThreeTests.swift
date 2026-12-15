@@ -60,6 +60,148 @@ import Testing
         #expect(AppSettings(defaults: defaults).failedRestores.isEmpty)
     }
 
+    @Test @MainActor func gateG1ARecoveredDisplayStartsANewRetryCount() {
+        let defaults = Fixtures.defaults()
+        let settings = AppSettings(defaults: defaults)
+        // Display 1001 failed to come back at two launches, then the user's Turn On worked.
+        settings.disabledDisplays = [1001]
+        settings.failedRestores = [1001, 1001]
+        let controller = DisplayController(
+            settings: settings, store: DisplayStore(defaults: defaults),
+            preview: [
+                PreviewDisplay(name: "Primary", kind: .builtin, brightness: 0.7),
+                PreviewDisplay(name: "Monitor", kind: .external, brightness: 0.5),
+            ])
+        controller.canSwitchDisplays = true
+        var comesBack = true
+        controller.setDisplayEnabled = { enabled, _ in enabled ? comesBack : true }
+        #expect(controller.turnOn(DisabledDisplay(id: 1001, name: "Display")))
+        #expect(settings.failedRestores.isEmpty)
+
+        // A new incident: turned off again, and it won't come back at quit or at the next launch.
+        controller.turnOff(controller.displays[1])
+        comesBack = false
+        controller.stop()
+        #expect(settings.disabledDisplays == [1001])
+
+        let relaunched = DisplayController(
+            settings: AppSettings(defaults: defaults), store: DisplayStore(defaults: defaults), preview: [])
+        relaunched.setDisplayEnabled = { _, _ in false }
+        relaunched.restoreDisplaysTurnedOff()
+        #expect(relaunched.disabled.map(\.id) == [1001])
+        #expect(relaunched.settings.failedRestores == [1001])
+    }
+
+    @Test @MainActor func gateG2ShortcutsStayReadableByOlderLunasAndSkipUnknownActions() throws {
+        let defaults = Fixtures.defaults()
+        let settings = AppSettings(defaults: defaults)
+        let brighter = KeyCombo(keyCode: 7, modifiers: 256)
+        let open = KeyCombo(keyCode: 46, modifiers: 2304)
+        settings.setShortcut(brighter, for: .brightnessUp)
+        settings.setShortcut(open, for: .openPanel)
+
+        // 0.1.59 decodes "shortcuts" strictly as [ShortcutAction: KeyCombo] over its four actions.
+        let legacyData = try #require(defaults.data(forKey: "shortcuts"))
+        let legacy = try JSONDecoder().decode([LegacyShortcutAction: KeyCombo].self, from: legacyData)
+        #expect(legacy == [.brightnessUp: brighter])
+        #expect(AppSettings(defaults: defaults).shortcuts == [.brightnessUp: brighter, .openPanel: open])
+
+        // A future version's action, in either entry, is skipped; the rest still load.
+        let future = try JSONSerialization.data(withJSONObject: [
+            "brightnessUp", ["keyCode": 7, "modifiers": 256], "dimTheMoon", ["keyCode": 9, "modifiers": 256],
+        ])
+        defaults.set(future, forKey: "shortcuts")
+        let more = try JSONSerialization.data(withJSONObject: [
+            "openPanel": ["keyCode": 46, "modifiers": 2304], "somethingNew": ["keyCode": 1, "modifiers": 256],
+        ])
+        defaults.set(more, forKey: "moreShortcuts")
+        #expect(AppSettings(defaults: defaults).shortcuts == [.brightnessUp: brighter, .openPanel: open])
+
+        // An older Luna gave Open Luna's keys to Brighter meanwhile: Brighter keeps them.
+        let taken = try JSONEncoder().encode([LegacyShortcutAction.brightnessUp: open])
+        defaults.set(taken, forKey: "shortcuts")
+        #expect(AppSettings(defaults: defaults).shortcuts == [.brightnessUp: open])
+    }
+
+    @Test @MainActor func gateG3LearningKeepsTheUsersChoiceWhenAutoMovesMeanwhile() async throws {
+        let (controller, displays) = Fixtures.controller([(.external, .preview)])
+        let display = displays[0]
+        let auto = try #require(controller.auto)
+        auto.learnDelay = .milliseconds(40)
+        controller.settings.location = SavedLocation(latitude: 0, longitude: 0, approximate: false)
+        controller.settings.autoMode = .sun
+        auto.update()
+        let input = try #require(auto.currentInput)
+
+        display.setLevel(Level(brightness: 0.18))
+        // Something else moves it before the adjustment is learned (the panel's own glide, say).
+        display.setLevel(Level(brightness: 0.76), byUser: false)
+
+        #expect(
+            await Fixtures.eventually(timeout: 0.3) {
+                abs(display.settings.sunCurve.value(at: input) - 0.18) < 0.01
+            })
+    }
+
+    @Test @MainActor func gateG4ASameValueGoesOutAgainAfterAFailedWrite() async {
+        let transport = FakeTransport(values: [VCP.brightness: (51, 100)])
+        let (display, channel) = makeDDCDisplay(transport: transport, id: 0xF003_0004)
+        display.setLevel(Level(brightness: 0.51), byUser: false)
+        _ = await channel.read(VCP.brightness)
+
+        transport.failWrites = true
+        display.setLevel(Level(brightness: 0.6), byUser: false)
+        _ = await channel.read(VCP.brightness)
+        #expect(channel.lastWriteFailed(VCP.brightness))
+
+        transport.failWrites = false
+        let before = transport.writes.count
+        display.setLevel(Level(brightness: 0.6), byUser: false)
+        _ = await channel.read(VCP.brightness)
+        let retried = transport.writes.dropFirst(before).filter { $0.vcp == VCP.brightness }.map(\.value)
+        #expect(retried == [60, 60])
+        #expect(!channel.lastWriteFailed(VCP.brightness))
+    }
+
+    @Test @MainActor func gateG5AnInputTheMonitorNowRefusesIsForgotten() async {
+        let transport = FakeTransport(values: [
+            VCP.brightness: (55, 100), VCP.volume: (20, 100), VCP.inputSource: (15, 0x12),
+        ])
+        let (display, _) = makeDDCDisplay(transport: transport, id: 0xF003_0005)
+        await display.probe()
+        #expect(display.input == 15 && display.offersInput)
+
+        transport.unsupported.insert(VCP.inputSource)
+        await display.probe()
+        #expect(display.input == nil)
+        #expect(!display.offersInput)
+    }
+
+    @Test(arguments: [
+        ("US/Pacific", "America/Los_Angeles"), ("Asia/Calcutta", "Asia/Kolkata"),
+        ("Canada/Yukon", "America/Whitehorse"), ("Chile/Continental", "America/Santiago"),
+    ])
+    func gateG6OldZoneNamesUseTheirZonesCity(alias: String, zone: String) throws {
+        let old = AutoBrightness.approximateLocation(timeZone: try #require(TimeZone(identifier: alias)))
+        let current = AutoBrightness.approximateLocation(timeZone: try #require(TimeZone(identifier: zone)))
+        #expect(old == current)
+    }
+
+    @Test func gateG7TheDaysPeakChangesSmoothlyAsTheNoonSunCrossesTheHorizon() {
+        // Peak daylight near noon on consecutive days around the end of polar night at 67° N.
+        let start = Date(timeIntervalSince1970: 1_767_139_200)  // 2025-12-31 00:00 UTC
+        var peaks: [Double] = []
+        for day in 0..<14 {
+            let noon = start.addingTimeInterval(Double(day) * 86400 + 11 * 3600)
+            peaks.append(
+                (0...120).map {
+                    Solar.daylight(at: noon.addingTimeInterval(Double($0) * 60), latitude: 67, longitude: 0)
+                }.max() ?? 0)
+        }
+        #expect(zip(peaks, peaks.dropFirst()).allSatisfy { abs($1 - $0) < 0.08 })
+        #expect(peaks.last! > 0.99)
+    }
+
     @Test @MainActor func finding13FailedTurnOffKeepsGlideAndLevel() async {
         let (controller, displays) = Fixtures.controller([(.builtin, .preview), (.external, .preview)])
         let display = displays[1]
@@ -466,4 +608,9 @@ private final class RoundThreeReplyTransport: DDCTransport, @unchecked Sendable 
         #expect(abs(angeles.longitude - -(118 + 14.0 / 60 + 34.0 / 3600)) < 1e-9)
         #expect(cities["Bad/Zone"] == nil)
     }
+}
+
+/// Luna 0.1.59's shortcut actions, to read settings the way it does.
+private enum LegacyShortcutAction: String, Codable {
+    case brightnessUp, brightnessDown, toggleXDR, toggleCorners
 }
