@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Scroll over the menu bar moon** to change brightness, like the brightness keys (fine steps on a trackpad).
+- **An Open Luna shortcut** (Settings › Keyboard). When a crowded menu bar hides the moon, the panel opens at the top right of the screen.
 - **Keyboard control of the panel.** Tab to a slider and use the arrow keys (⌥ for fine steps), with a capsule focus ring. A click hands control back to the mouse.
 - **Developer tools:**
   - `--preview --snapshot <file.png>` saves a picture of the preview and quits. It needs no Screen Recording permission.
@@ -37,6 +39,23 @@ All notable changes to this project are documented here. The format follows
   - **About:** a hero layout.
 - **The welcome window** uses the same cards, switch and a gradient button.
 - **Dependencies:** Sparkle 2.10.1; dmgbuild pinned to 1.6.7.
+
+### Fixed
+From a third review (Codex's audit, with a test for each fix):
+- **Turning displays back on:** if a display wouldn't turn back on when Luna quit, Luna forgot it and the next launch couldn't restore it. It now keeps trying, and keeps the **Turn On** row. A **Turn Off** that macOS refuses no longer interrupts the display's brightness.
+- **All displays:** it mixed up each display's own scale, so 85% could push a display in XDR to 193%, and cards at 50% read 53%. It now uses one 0–100% scale.
+- **Auto brightness:**
+  - An adjustment made just before switching modes, or before **Forget**, was learned afterwards anyway (in the wrong mode, or undoing Forget).
+  - Adjustments near the darkest or brightest light came back about 5% off.
+  - **Sun** without Location kept the old time zone's guess after travelling, and its guess could miss sunrise by an hour and a half (Madrid, Lima, Jakarta). Luna now uses the main city of your time zone, from the table that comes with macOS, and follows time zone changes.
+  - Far north or south in winter, the sun's low noon never counted as full daylight.
+  - Settings' daylight graph ran past midnight, or stopped an hour early, on the days the clocks change.
+- **Monitors:**
+  - **Input** showed on monitors that say they have no input control.
+  - A garbled reply could be believed over a good one; it's now retried.
+  - A slow brightness glide sent the monitor the same value up to 150 times; repeats are skipped.
+- **Shortcuts:** two actions could share a shortcut, and only one worked. A shortcut another app already uses now says so in Settings.
+- **Colour profiles:** resetting dimming restored every display's colour profile even when Luna hadn't changed any, which could undo another app's colour adjustments.
 
 ### Fixed
 - **Self-test:** checked macOS brightness against the slider without the display's brightness range, so it failed on displays with a custom range.

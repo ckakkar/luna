@@ -37,7 +37,7 @@ To build it yourself instead, see [CONTRIBUTING](CONTRIBUTING.md) (`make install
 
 ## The panel
 
-Click the moon in the menu bar. (Right-click it for Settings and Quit.) The moon fills out as the display under the pointer gets brighter.
+Click the moon in the menu bar. (Right-click it for Settings and Quit.) The moon fills out as the display under the pointer gets brighter. Scroll over the moon to change that display's brightness without opening the panel.
 
 Each display has a card:
 
@@ -50,7 +50,7 @@ Each display has a card:
 | **⋯** | Contrast (for monitors that have it) and a shortcut to that display's settings. |
 | **⏻** | [Turn the display off](#turning-a-display-off) (with more than one display). |
 
-With more than one display, **All displays** at the top moves them all together. Below the cards: [**Auto**](#auto-brightness) brightness and [**Rounded corners**](#rounded-corners).
+With more than one display, **All displays** at the top moves them all together, on the same 0–100% scale as each card (a display in XDR comes down to that level). Below the cards: [**Auto**](#auto-brightness) brightness and [**Rounded corners**](#rounded-corners).
 
 Controls appear only when a display supports them. A monitor that doesn't speak DDC/CI gets just a brightness slider, which dims it in software.
 
@@ -72,7 +72,7 @@ Luna can take over the keyboard's brightness and volume keys, so they work on ev
 - **Volume keys** change a monitor's speakers when sound plays through the monitor (HDMI or DisplayPort audio), which macOS can't adjust itself. Otherwise they're left to macOS.
 - **⌥⇧ + key**: quarter steps, as in macOS.
 
-**Shortcuts** for **Brighter**, **Dimmer**, **XDR on/off** and **Rounded corners on/off** can be set in Settings › Keyboard: click **Record Shortcut** and press the keys (Esc cancels, Delete clears). They work in any app and need no permission.
+**Shortcuts** for **Brighter**, **Dimmer**, **XDR on/off**, **Rounded corners on/off** and **Open Luna** can be set in Settings › Keyboard: click **Record** and press the keys (Esc cancels, Delete clears). They work in any app and need no permission. A key combination does one thing: recording it for another action moves it. If another app already has it, Settings says so. **Open Luna** helps when a crowded menu bar hides the moon: the panel then opens at the top right of the screen.
 
 ## Auto brightness
 
@@ -96,7 +96,7 @@ Rounds the corners of every screen, like a MacBook's display: nice on monitors w
 
 ## Turning a display off
 
-With two or more displays, **⏻** on a card turns that display off as if it were unplugged: windows move to the others and the GPU stops driving it. It shows in the panel as *Turned off* with **Turn On**. Displays come back on when you quit Luna, when it next starts, after a restart, or if you unplug and replug them. Luna never offers this for your last display.
+With two or more displays, **⏻** on a card turns that display off as if it were unplugged: windows move to the others and the GPU stops driving it. It shows in the panel as *Turned off* with **Turn On**. Displays come back on when you quit Luna, when it next starts, after a restart, or if you unplug and replug them. If a display won't come back when Luna quits, Luna tries again at its next start and keeps showing **Turn On** until it does. Luna never offers this for your last display.
 
 ## Settings
 
