@@ -93,6 +93,8 @@ public final class DDCChannel: @unchecked Sendable {
     private var draining = false
     private var _timing = DDCTiming.normal
     private var pausedUntil = Date.distantPast
+    /// Controls whose last write never got through, after every attempt.
+    private var failedWrites: Set<UInt8> = []
 
     /// `queue` is the shared one in the app; tests give theirs a private queue so they don't wait on each other.
     init(transport: DDCTransport, key: String = UUID().uuidString, queue: DispatchQueue = DDCChannel.sharedQueue) {
@@ -104,6 +106,12 @@ public final class DDCChannel: @unchecked Sendable {
     public var timing: DDCTiming {
         get { lock.withLock { _timing } }
         set { lock.withLock { _timing = newValue } }
+    }
+
+    /// The last write to this control failed on every attempt (the monitor was busy, asleep or unplugged), so
+    /// sending the same value again is worth it.
+    public func lastWriteFailed(_ vcp: UInt8) -> Bool {
+        lock.withLock { failedWrites.contains(vcp) }
     }
 
     /// Holds messages back for a while, e.g. after the Mac wakes, when monitors ignore or garble DDC.
@@ -165,6 +173,9 @@ public final class DDCChannel: @unchecked Sendable {
             sent = transport.write(packet, source: source)
             usleep(timing.writeGap)
             sent = transport.write(packet, source: source) || sent
+        }
+        lock.withLock {
+            if sent { failedWrites.remove(vcp) } else { failedWrites.insert(vcp) }
         }
     }
 

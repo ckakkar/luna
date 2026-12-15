@@ -559,14 +559,18 @@ public final class Display: Identifiable {
     /// Brightness goes over DDC only when DDC drives the backlight. Volume, contrast and input go whenever the
     /// monitor has a channel, whatever controls its brightness (macOS, or software dimming).
     ///
-    /// The same value again within a second is skipped; after that it goes out again, in case the monitor's own
-    /// buttons changed it meanwhile. `reapply` (waking) always writes.
+    /// The same value again within a second is skipped, unless that write failed; after a second it goes out
+    /// again anyway, in case the monitor's own buttons changed it meanwhile. `reapply` (waking) always writes.
     private func writeDDC(_ vcp: UInt8, _ fraction: Double, force: Bool = false) {
         guard let ddc, vcp != VCP.brightness || control == .ddc else { return }
         let maximum = Double(ddcMaximum[vcp] ?? 100)
         let value = UInt16((fraction.clamped(to: 0...1) * maximum).rounded())
         let now = Date()
-        if !force, let last = lastWrites[vcp], last.value == value, now.timeIntervalSince(last.at) < 1 { return }
+        if !force, let last = lastWrites[vcp], last.value == value, now.timeIntervalSince(last.at) < 1,
+            !ddc.lastWriteFailed(vcp)
+        {
+            return
+        }
         lastWrites[vcp] = (value, now)
         ddc.write(vcp, value: value)
     }
@@ -646,6 +650,9 @@ public final class Display: Identifiable {
         let inputReply = await ddc.read(VCP.inputSource)
         if case let .value(current, _) = inputReply, untouched(VCP.inputSource) {
             input = current & 0xFF
+        } else if inputReply == .unsupported, untouched(VCP.inputSource) {
+            // It says it has no input control (now): an input it reported before no longer counts.
+            input = nil
         }
         if muteReply != .invalid || inputReply != .invalid { responsive = true }
         ddcResponsive = responsive
