@@ -9,7 +9,10 @@ import Foundation
 public final class AutoBrightness {
     private unowned let controller: DisplayController
     private var timer: Timer?
-    private var learnTasks: [CGDirectDisplayID: Task<Void, Never>] = [:]
+    /// Adjustments waiting to be learned, by display. Each knows its generation, so a finished task clears
+    /// only its own entry, never a newer adjustment's.
+    private var learnTasks: [CGDirectDisplayID: (generation: Int, task: Task<Void, Never>)] = [:]
+    private var learnGeneration = 0
     private var location: LocationProvider?
     /// The mode `update` last armed, so a change of mode can drop adjustments made in the old one.
     private var armedMode: AutoMode?
@@ -79,7 +82,7 @@ public final class AutoBrightness {
         // A display pushed into XDR or dimmed below 0% was put there on purpose; leave it be. So is one just
         // adjusted, until that adjustment is learned.
         return controller.displays.filter {
-            $0 !== source && $0.level.dim == 0 && $0.level.boost == 0 && learnTasks[$0.id] == nil
+            $0 !== source && $0.level.dim == 0 && $0.level.boost == 0 && !isHolding($0.id)
         }
     }
 
@@ -101,28 +104,37 @@ public final class AutoBrightness {
     func userAdjusted(_ display: Display) {
         let mode = settings.autoMode
         guard mode != .off, display !== controller.syncSource || mode == .sun else { return }
-        learnTasks[display.id]?.cancel()
-        learnTasks[display.id] = nil
+        let id = display.id
+        learnTasks[id]?.task.cancel()
+        learnTasks[id] = nil
         // Below 0% or in XDR is a choice auto brightness leaves alone, not a point on its curve.
         guard let input = currentInput, display.level.dim == 0, display.level.boost == 0 else { return }
         let chosen = display.level.brightness
-        learnTasks[display.id] = Task { [weak self, weak display, learnDelay] in
+        learnGeneration += 1
+        let generation = learnGeneration
+        let task = Task { [weak self, weak display, learnDelay] in
             try? await Task.sleep(for: learnDelay)
-            guard !Task.isCancelled, let self, let display else { return }
-            self.learnTasks[display.id] = nil
-            guard self.settings.autoMode == mode, self.controller.displays.contains(where: { $0 === display }) else {
-                return
-            }
+            guard let self else { return }
+            // Learned or not, the display is auto brightness's again (even if it was unplugged meanwhile and
+            // comes back as a new object with the same id).
+            if self.learnTasks[id]?.generation == generation { self.learnTasks[id] = nil }
+            guard !Task.isCancelled, let display, self.settings.autoMode == mode,
+                self.controller.displays.contains(where: { $0 === display })
+            else { return }
             switch mode {
             case .sync: display.settings.syncCurve.learn(x: input, y: chosen)
             case .sun: display.settings.sunCurve.learn(x: input, y: chosen)
             case .off: break
             }
         }
+        learnTasks[id] = (generation, task)
     }
 
+    /// An adjustment to this display is waiting to be learned, so auto brightness leaves it alone.
+    func isHolding(_ id: CGDirectDisplayID) -> Bool { learnTasks[id] != nil }
+
     private func cancelLearning() {
-        for task in learnTasks.values { task.cancel() }
+        for entry in learnTasks.values { entry.task.cancel() }
         learnTasks.removeAll()
     }
 

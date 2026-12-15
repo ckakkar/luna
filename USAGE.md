@@ -37,7 +37,7 @@ To build it yourself instead, see [CONTRIBUTING](CONTRIBUTING.md) (`make install
 
 ## The panel
 
-Click the moon in the menu bar. (Right-click it for Settings and Quit.) The moon fills out as the display under the pointer gets brighter. Scroll over the moon to change brightness without opening the panel, like the brightness keys: the display under the pointer, or all of them, as set in Settings › General.
+Click the moon in the menu bar. (Right-click it for Settings and Quit.) The moon fills out as the display under the pointer gets brighter. Scroll over the moon to change brightness without opening the panel. It changes the same displays as the brightness keys: the one under the pointer, all of them, or the main one, as set in Settings › General.
 
 Each display has a card:
 

@@ -143,6 +143,40 @@ import Testing
             })
     }
 
+    @Test @MainActor func gateN1AnUnpluggedDisplayIsntHeldBackWhenItReturns() async throws {
+        let (controller, displays) = Fixtures.controller([(.external, .preview)])
+        let auto = try #require(controller.auto)
+        auto.learnDelay = .milliseconds(30)
+        controller.settings.location = SavedLocation(latitude: 0, longitude: 0, approximate: false)
+        controller.settings.autoMode = .sun
+        auto.update()
+        let id = displays[0].id
+
+        displays[0].setLevel(Level(brightness: 0.18))
+        #expect(auto.isHolding(id))
+        // Unplugged while its adjustment waits, and gone for good as an object.
+        controller.setDisplaysForTesting([])
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(!auto.isHolding(id))
+    }
+
+    @Test @MainActor func gateN1AnOlderAdjustmentNeverReleasesANewerOne() async throws {
+        let (controller, displays) = Fixtures.controller([(.external, .preview)])
+        let auto = try #require(controller.auto)
+        auto.learnDelay = .milliseconds(60)
+        controller.settings.location = SavedLocation(latitude: 0, longitude: 0, approximate: false)
+        controller.settings.autoMode = .sun
+        auto.update()
+
+        displays[0].setLevel(Level(brightness: 0.3))
+        try await Task.sleep(for: .milliseconds(30))
+        displays[0].setLevel(Level(brightness: 0.4))
+        try await Task.sleep(for: .milliseconds(40))
+        // The first task's time is up, but the second adjustment is still waiting.
+        #expect(auto.isHolding(displays[0].id))
+        #expect(await Fixtures.eventually(timeout: 0.5) { !auto.isHolding(displays[0].id) })
+    }
+
     @Test @MainActor func gateG4ASameValueGoesOutAgainAfterAFailedWrite() async {
         let transport = FakeTransport(values: [VCP.brightness: (51, 100)])
         let (display, channel) = makeDDCDisplay(transport: transport, id: 0xF003_0004)
