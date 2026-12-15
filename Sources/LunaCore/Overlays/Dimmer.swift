@@ -45,6 +45,9 @@ public final class Dimmer {
     private var resetBlue = [CGGammaValue](repeating: 0, count: 256)
     private var originals: [CGDirectDisplayID: Table] = [:]
     private var gammaFactors: [CGDirectDisplayID: Double] = [:]
+    /// Displays whose table Luna actually changed. Only those need the system's profiles back: restoring is
+    /// global, and would also undo another app's colour adjustments for nothing.
+    private var applied: Set<CGDirectDisplayID> = []
     private var shades: [CGDirectDisplayID: ClickThroughWindow] = [:]
     private var nudgers: [CGDirectDisplayID: ClickThroughWindow] = [:]
 
@@ -90,8 +93,9 @@ public final class Dimmer {
     /// Back to the system's colour profiles everywhere, e.g. when quitting.
     public func resetAll() {
         for display in Array(shades.keys) { removeShade(display) }
-        if !gammaFactors.isEmpty {
-            gammaFactors.removeAll()
+        gammaFactors.removeAll()
+        if !applied.isEmpty {
+            applied.removeAll()
             gamma.restore()
         }
         for window in nudgers.values { window.close() }
@@ -102,7 +106,8 @@ public final class Dimmer {
     public func reapply() {
         // Start from the system's own tables: if Luna's were still applied, capturing them as the originals
         // would dim or boost twice.
-        if !gammaFactors.isEmpty { gamma.restore() }
+        if !applied.isEmpty { gamma.restore() }
+        applied.removeAll()
         originals.removeAll()
         for (display, factor) in gammaFactors { applyGamma(factor, display) }
         for (display, shade) in shades {
@@ -127,14 +132,16 @@ public final class Dimmer {
         let red = original.red.map { $0 * scale }
         let green = original.green.map { $0 * scale }
         let blue = original.blue.map { $0 * scale }
-        _ = gamma.write(display, UInt32(red.count), red, green, blue)
+        if gamma.write(display, UInt32(red.count), red, green, blue) == .success { applied.insert(display) }
         notifyGammaChanged(display)
     }
 
     private func restoreGamma(_ display: CGDirectDisplayID) {
         gammaFactors[display] = nil
+        guard applied.remove(display) != nil else { return }
         // Restores every display, so put the others' dimming back.
         gamma.restore()
+        applied.removeAll()
         for (other, factor) in gammaFactors { applyGamma(factor, other) }
         notifyGammaChanged(display)
     }
