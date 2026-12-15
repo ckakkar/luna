@@ -143,16 +143,21 @@ private struct AllDisplaysCard: View {
 
     var body: some View {
         let controller = model.controller
+        let level = controller.groupLevel
+        let zones = controller.groupZones
         VStack(alignment: .leading, spacing: 7) {
             Text("All displays")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 2)
             GlassSlider(
-                value: controller.averagePosition, icon: "sun.max.fill",
-                label: "\(Int((controller.averagePosition * 100).rounded()))%",
+                value: zones.position(of: level), icon: level.dim > 0 ? "moon.fill" : "sun.max.fill",
+                label: level.dim > 0
+                    ? "−\(Int((level.dim * 100).rounded()))%" : "\(Int((level.brightness * 100).rounded()))%",
+                tone: level.dim > 0 ? .dim : .normal,
+                markers: zones.dimWidth > 0 ? [zones.zeroPosition] : [],
                 height: 26, accessibilityName: "Brightness of all displays"
-            ) { controller.setAllPositions($0) }
+            ) { controller.setGroupLevel(zones.level(at: $0)) }
         }
         .padding(10)
         .platter()
