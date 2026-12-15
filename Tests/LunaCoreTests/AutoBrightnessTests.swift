@@ -51,17 +51,23 @@ import Testing
     let winter = SolarTests.utc("2026-01-15T12:00:00Z")
     let summer = SolarTests.utc("2026-07-15T12:00:00Z")
 
-    @Test func longitudeComesFromTheStandardOffset() {
-        let london = AutoBrightness.approximateLocation(timeZone: TimeZone(identifier: "Europe/London")!, date: summer)
-        #expect(london.longitude == 0 && london.latitude == 40 && london.approximate)
-        let india = AutoBrightness.approximateLocation(timeZone: TimeZone(identifier: "Asia/Kolkata")!, date: winter)
-        #expect(india.longitude == 82.5)
+    @Test func namedZonesUseTheirMainCity() {
+        // From macOS's zone table, the same in summer and winter (daylight saving doesn't move a city).
+        for date in [winter, summer] {
+            let london = AutoBrightness.approximateLocation(
+                timeZone: TimeZone(identifier: "Europe/London")!, date: date)
+            #expect(abs(london.latitude - 51.508) < 0.01 && abs(london.longitude - -0.125) < 0.01 && london.approximate)
+            let sydney = AutoBrightness.approximateLocation(
+                timeZone: TimeZone(identifier: "Australia/Sydney")!, date: date)
+            #expect(abs(sydney.latitude - -33.867) < 0.01 && abs(sydney.longitude - 151.217) < 0.01)
+        }
     }
 
-    @Test func southernTimeZonesGetASouthernLatitude() {
-        let sydney = AutoBrightness.approximateLocation(
-            timeZone: TimeZone(identifier: "Australia/Sydney")!, date: winter)
-        #expect(sydney.latitude < 0 && sydney.longitude == 150)
+    @Test func zonesNotInTheTableFallBackToTheStandardOffset() {
+        let india = AutoBrightness.approximateLocation(timeZone: TimeZone(secondsFromGMT: 19800)!, date: winter)
+        #expect(india.longitude == 82.5 && india.latitude == 40 && india.approximate)
+        let west = AutoBrightness.approximateLocation(timeZone: TimeZone(secondsFromGMT: -5 * 3600)!, date: summer)
+        #expect(west.longitude == -75)
     }
 }
 
