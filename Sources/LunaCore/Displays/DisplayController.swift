@@ -75,10 +75,7 @@ public final class DisplayController {
         guard !isPreview else { return }
         // Clear any dimming a previous run left behind (if it didn't quit cleanly).
         CGDisplayRestoreColorSyncSettings()
-        // Displays a previous run turned off. One that won't come back stays listed, with its Turn On row.
-        let failed = settings.disabledDisplays.filter { !setDisplayEnabled(true, $0) }
-        settings.disabledDisplays = failed
-        disabled = failed.map { DisabledDisplay(id: $0, name: "Display turned off by Luna") }
+        restoreDisplaysTurnedOff()
 
         DisplayControllerRegistry.current = self
         CGDisplayRegisterReconfigurationCallback(displayReconfigured, nil)
@@ -106,6 +103,21 @@ public final class DisplayController {
         refresh()
         updateCorners()
     }
+
+    /// Turns back on the displays a previous run left off. One that won't come back stays listed, with its
+    /// Turn On row, for a few launches; after that it has most likely gone for good (and macOS turns a display
+    /// on again when it's plugged back in).
+    func restoreDisplaysTurnedOff() {
+        var failed: [CGDirectDisplayID] = []
+        for id in settings.disabledDisplays where !setDisplayEnabled(true, id) {
+            if settings.failedRestores.filter({ $0 == id }).count < Self.restoreLaunches - 1 { failed.append(id) }
+        }
+        settings.failedRestores = settings.failedRestores.filter(failed.contains) + failed
+        settings.disabledDisplays = failed
+        disabled = failed.map { DisabledDisplay(id: $0, name: "Display") }
+    }
+
+    static let restoreLaunches = 3
 
     /// Leaves every display as macOS would have it: undimmed, no overlays, nothing turned off.
     public func stop() {

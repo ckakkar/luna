@@ -38,6 +38,28 @@ import Testing
         #expect(AppSettings(defaults: defaults).disabledDisplays == [unresponsive.id])
     }
 
+    @Test @MainActor func launchRetriesADisplayThatWontComeBackForThreeLaunchesThenGivesUp() {
+        let defaults = Fixtures.defaults()
+        AppSettings(defaults: defaults).disabledDisplays = [7, 8]
+        var rows: [[CGDirectDisplayID]] = []
+        for _ in 0..<4 {
+            // A fresh launch: display 7 never comes back, display 8 comes back on the second launch.
+            let settings = AppSettings(defaults: defaults)
+            let controller = DisplayController(
+                settings: settings, store: DisplayStore(defaults: defaults), preview: [])
+            var launch = 0
+            controller.setDisplayEnabled = { _, id in
+                launch = rows.count
+                return id == 8 && launch >= 1
+            }
+            controller.restoreDisplaysTurnedOff()
+            rows.append(controller.disabled.map(\.id))
+        }
+        #expect(rows == [[7, 8], [7], [], []])
+        #expect(AppSettings(defaults: defaults).disabledDisplays.isEmpty)
+        #expect(AppSettings(defaults: defaults).failedRestores.isEmpty)
+    }
+
     @Test @MainActor func finding13FailedTurnOffKeepsGlideAndLevel() async {
         let (controller, displays) = Fixtures.controller([(.builtin, .preview), (.external, .preview)])
         let display = displays[1]

@@ -103,6 +103,8 @@ public final class AppSettings {
     public var shortcuts: [ShortcutAction: KeyCombo] { didSet { save(shortcuts, "shortcuts") } }
     /// Displays Luna turned off, to turn back on at quit or next launch.
     public var disabledDisplays: [UInt32] { didSet { save(disabledDisplays, "disabledDisplays") } }
+    /// One entry per launch at which a display in `disabledDisplays` wouldn't turn back on.
+    public var failedRestores: [UInt32] { didSet { save(failedRestores, "failedRestores") } }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -122,6 +124,7 @@ public final class AppSettings {
         location = load("location", nil)
         shortcuts = load("shortcuts", [:])
         disabledDisplays = load("disabledDisplays", [])
+        failedRestores = load("failedRestores", [])
     }
 
     /// Gives `action` a shortcut (nil removes it). A key combination does one thing: another action that had it
