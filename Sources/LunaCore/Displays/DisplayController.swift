@@ -119,6 +119,13 @@ public final class DisplayController {
 
     static let restoreLaunches = 3
 
+    /// Retry counts belong to one incident: a display back on (or turned off afresh) starts from zero.
+    private func forgetFailedRestores(except kept: [CGDirectDisplayID]) {
+        if settings.failedRestores.contains(where: { !kept.contains($0) }) {
+            settings.failedRestores.removeAll { !kept.contains($0) }
+        }
+    }
+
     /// Leaves every display as macOS would have it: undimmed, no overlays, nothing turned off.
     public func stop() {
         for display in displays { display.detach() }
@@ -127,6 +134,7 @@ public final class DisplayController {
         // One that won't turn back on stays on the list, so the next launch tries again.
         settings.disabledDisplays = settings.disabledDisplays.filter { !setDisplayEnabled(true, $0) }
         disabled.removeAll { !settings.disabledDisplays.contains($0.id) }
+        forgetFailedRestores(except: settings.disabledDisplays)
         auto.stop()
         for observer in brightnessObservers.values { observer.stop() }
         brightnessObservers.removeAll()
@@ -189,6 +197,7 @@ public final class DisplayController {
         if settings.disabledDisplays.contains(where: active.contains) {
             settings.disabledDisplays.removeAll(where: active.contains)
         }
+        forgetFailedRestores(except: settings.disabledDisplays)
         for display in displays { display.screenChanged() }
         for display in added {
             adopt(display)
@@ -360,6 +369,7 @@ public final class DisplayController {
             display.detach()
             disabled.append(item)
             settings.disabledDisplays.append(item.id)
+            settings.failedRestores.removeAll { $0 == item.id }
             // Gone from the panel at once; the refresh confirms it.
             displays.removeAll { $0 === display }
             scheduleRefresh()
@@ -373,6 +383,7 @@ public final class DisplayController {
         guard setDisplayEnabled(true, item.id) else { return false }
         disabled.removeAll { $0.id == item.id }
         settings.disabledDisplays.removeAll { $0 == item.id }
+        settings.failedRestores.removeAll { $0 == item.id }
         scheduleRefresh()
         return true
     }
