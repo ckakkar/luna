@@ -38,11 +38,14 @@ public struct Curve: Codable, Equatable, Sendable {
         let x = x.clamped(to: 0...1)
         let y = y.clamped(to: 0...1)
 
+        // Near an end the end moves too (darkest night and brightest day follow the latest adjustment), and the
+        // point itself is kept so the curve comes back to exactly this brightness at this light.
         if x < Self.spacing {
             points[0].y = y
         } else if x > 1 - Self.spacing {
             points[points.count - 1].y = y
-        } else {
+        }
+        if x > 0, x < 1 {
             points.removeAll { $0.x > 0 && $0.x < 1 && abs($0.x - x) < Self.spacing }
             points.append(Point(x: x, y: y))
             points.sort { $0.x < $1.x }

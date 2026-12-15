@@ -11,6 +11,10 @@ public final class AutoBrightness {
     private var timer: Timer?
     private var learnTasks: [CGDirectDisplayID: Task<Void, Never>] = [:]
     private var location: LocationProvider?
+    /// The mode `update` last armed, so a change of mode can drop adjustments made in the old one.
+    private var armedMode: AutoMode?
+    /// How long after the last slider move an adjustment is learned (shorter in tests).
+    var learnDelay: Duration = .seconds(1.5)
 
     init(controller: DisplayController) {
         self.controller = controller
@@ -22,6 +26,9 @@ public final class AutoBrightness {
     public func update() {
         timer?.invalidate()
         timer = nil
+        // An adjustment still waiting to be learned belongs to the mode it was made in.
+        if armedMode != settings.autoMode { cancelLearning() }
+        armedMode = settings.autoMode
         // Switched off: a glide on its way to the last target stops where it is.
         if settings.autoMode == .off {
             for display in controller.displays { display.stopGlide() }
@@ -86,16 +93,20 @@ public final class AutoBrightness {
         }
     }
 
-    /// The user moved a slider: once they stop, remember where they put it for the current input.
+    /// The user moved a slider: once they stop, remember where they put it, for the mode and the light at the
+    /// moment they moved it.
     func userAdjusted(_ display: Display) {
-        guard settings.autoMode != .off, display !== controller.syncSource || settings.autoMode == .sun else { return }
+        let mode = settings.autoMode
+        guard mode != .off, display !== controller.syncSource || mode == .sun, let input = currentInput else { return }
         learnTasks[display.id]?.cancel()
-        learnTasks[display.id] = Task { [weak self, weak display] in
-            try? await Task.sleep(for: .seconds(1.5))
-            guard !Task.isCancelled, let self, let display, let input = self.currentInput,
+        learnTasks[display.id] = Task { [weak self, weak display, learnDelay] in
+            try? await Task.sleep(for: learnDelay)
+            guard !Task.isCancelled, let self, let display, self.settings.autoMode == mode,
+                self.controller.displays.contains(where: { $0 === display }),
                 display.level.dim == 0, display.level.boost == 0
             else { return }
-            switch self.settings.autoMode {
+            self.learnTasks[display.id] = nil
+            switch mode {
             case .sync: display.settings.syncCurve.learn(x: input, y: display.level.brightness)
             case .sun: display.settings.sunCurve.learn(x: input, y: display.level.brightness)
             case .off: break
@@ -103,13 +114,39 @@ public final class AutoBrightness {
         }
     }
 
+    private func cancelLearning() {
+        for task in learnTasks.values { task.cancel() }
+        learnTasks.removeAll()
+    }
+
+    /// Settings › Forget my adjustments: every display's curves back to the defaults, including adjustments
+    /// still waiting to be learned.
+    public func forgetAdjustments() {
+        cancelLearning()
+        controller.store.forgetLearnedCurves()
+        for display in controller.displays {
+            display.updateSettings {
+                $0.syncCurve = DisplaySettings().syncCurve
+                $0.sunCurve = DisplaySettings().sunCurve
+            }
+        }
+        update()
+    }
+
     // MARK: Location
 
     /// Sun mode starts from the time-zone guess. macOS is asked for the real location only when you click
     /// "Use my location"; if you've already allowed it, Luna uses it without asking again.
     private func ensureLocation() {
-        if settings.location == nil { settings.location = Self.approximateLocation() }
+        refreshApproximateLocation()
         if settings.location?.approximate == true, LocationProvider.isAuthorized { requestLocation() }
+    }
+
+    /// Without real location the guess follows the Mac's time zone, so it's right again after travelling.
+    func refreshApproximateLocation(timeZone: TimeZone = .current) {
+        guard settings.location?.approximate ?? true else { return }
+        let guess = Self.approximateLocation(timeZone: timeZone)
+        if settings.location != guess { settings.location = guess }
     }
 
     /// Asks macOS where the Mac is (once; it's remembered). Without permission Luna keeps the guess.
@@ -123,19 +160,73 @@ public final class AutoBrightness {
         }
     }
 
-    /// A guess from the time zone: longitude from its offset, a temperate latitude in the right hemisphere.
-    /// Good to within an hour or so of real sunrise and sunset.
+    /// A guess from the time zone: the main city of the Mac's zone, from the table of zones macOS ships
+    /// (zone.tab), which puts sunrise and sunset within minutes in most places. For a zone not in the table,
+    /// longitude from its offset and a temperate latitude in the right hemisphere.
     nonisolated public static func approximateLocation(timeZone: TimeZone = .current, date: Date = Date())
         -> SavedLocation
     {
+        if let city = TimeZoneCities.shared.coordinates(for: timeZone.identifier) {
+            return SavedLocation(latitude: city.latitude, longitude: city.longitude, approximate: true)
+        }
         let standardOffset = Double(timeZone.secondsFromGMT(for: date)) - timeZone.daylightSavingTimeOffset(for: date)
-        let longitude = (standardOffset / 3600 * 15).clamped(to: -180...180)
+        // Wrapped, not clamped: +14 h (Line Islands) is the same meridian as −10 h.
+        var longitude = (standardOffset / 3600 * 15).truncatingRemainder(dividingBy: 360)
+        if longitude > 180 { longitude -= 360 }
+        if longitude < -180 { longitude += 360 }
         let southern = [
             "Australia/", "Pacific/Auckland", "America/Argentina", "America/Sao_Paulo", "America/Santiago",
             "Africa/Johannesburg", "America/Montevideo", "Antarctica/",
         ]
         let latitude = southern.contains { timeZone.identifier.hasPrefix($0) } ? -34.0 : 40.0
         return SavedLocation(latitude: latitude, longitude: longitude, approximate: true)
+    }
+}
+
+/// Where each time zone's main city is, from the zone table that comes with macOS
+/// (`/usr/share/zoneinfo/zone.tab`: country, ISO 6709 coordinates, zone name).
+final class TimeZoneCities: Sendable {
+    static let shared = TimeZoneCities()
+
+    private let cities: [String: (latitude: Double, longitude: Double)]
+
+    init(path: String = "/usr/share/zoneinfo/zone.tab") {
+        let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+        cities = Self.parse(text)
+    }
+
+    func coordinates(for identifier: String) -> (latitude: Double, longitude: Double)? {
+        cities[identifier]
+    }
+
+    static func parse(_ text: String) -> [String: (latitude: Double, longitude: Double)] {
+        var cities: [String: (latitude: Double, longitude: Double)] = [:]
+        for line in text.split(separator: "\n") where !line.hasPrefix("#") {
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard fields.count >= 3, let coordinates = iso6709(fields[1]) else { continue }
+            cities[String(fields[2])] = coordinates
+        }
+        return cities
+    }
+
+    /// `+4024-00341` or `+340308-1181434`: ±DDMM[SS] latitude, then ±DDDMM[SS] longitude.
+    static func iso6709(_ text: Substring) -> (latitude: Double, longitude: Double)? {
+        guard let split = text.dropFirst().firstIndex(where: { $0 == "+" || $0 == "-" }) else { return nil }
+        guard let latitude = angle(text[..<split], degreeDigits: 2),
+            let longitude = angle(text[split...], degreeDigits: 3)
+        else { return nil }
+        return (latitude, longitude)
+    }
+
+    private static func angle(_ text: Substring, degreeDigits: Int) -> Double? {
+        guard let sign = text.first, sign == "+" || sign == "-" else { return nil }
+        let digits = Array(text.dropFirst())
+        guard digits.count == degreeDigits + 2 || digits.count == degreeDigits + 4, digits.allSatisfy(\.isNumber)
+        else { return nil }
+        func number(_ range: Range<Int>) -> Double { Double(String(digits[range])) ?? 0 }
+        var value = number(0..<degreeDigits) + number(degreeDigits..<degreeDigits + 2) / 60
+        if digits.count == degreeDigits + 4 { value += number(degreeDigits + 2..<degreeDigits + 4) / 3600 }
+        return sign == "-" ? -value : value
     }
 }
 

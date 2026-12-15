@@ -84,7 +84,7 @@ Luna can take over the keyboard's brightness and volume keys, so they work on ev
 
 **It learns.** While auto brightness is on, move any display's slider and Luna remembers that point: next time it's that bright in the room (or that time of day), the display goes where you put it. Settings › Auto Brightness › **Forget my adjustments** starts over.
 
-For **Sun**, Luna guesses your location from your time zone (good to within an hour or so of real sunrise). Click **Use my location** in the panel or Settings to use the real one; macOS asks once. Settings shows today's daylight curve with sunrise and sunset.
+For **Sun**, Luna guesses your location from your time zone: it uses the zone's main city, which is close enough in most places, and follows you when you travel. Click **Use my location** in the panel or Settings to use the real one; macOS asks once. Settings shows today's daylight curve with sunrise and sunset.
 
 A display you've dimmed below 0% or pushed into XDR is left alone by auto brightness until you bring it back into the normal range.
 
