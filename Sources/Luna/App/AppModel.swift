@@ -11,6 +11,8 @@ final class AppModel {
     var keysEnabled = false
     /// A newer Luna found by a background check, waiting to be installed.
     var availableUpdate: String?
+    /// Shortcuts macOS wouldn't register (another app has them).
+    var unavailableShortcuts: Set<ShortcutAction> = []
     /// Counts openings of the panel, so its content can animate in each time.
     var panelOpenCount = 0
     /// The tallest the panel's glass may be on the screen it opens on.

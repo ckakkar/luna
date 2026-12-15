@@ -21,6 +21,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var contentSize = NSSize(width: Metrics.panelWidth + 2 * Metrics.panelMargin, height: 300)
     /// Stays open whatever is clicked (preview and screenshots).
     var pinned = false
+    /// Scrolling over the moon: brighter (true) or dimmer, and whether it's a fine step.
+    var onScroll: (_ up: Bool, _ fine: Bool) -> Void = { _, _ in }
+    private var scrollMonitor: Any?
+    private var scrollDistance: CGFloat = 0
 
     init(model: AppModel) {
         self.model = model
@@ -44,8 +48,39 @@ final class PanelController: NSObject, NSWindowDelegate {
             button.action = #selector(statusItemClicked)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.setAccessibilityLabel("Luna")
+            button.toolTip = "Luna: click for the panel, scroll for brightness"
+        }
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            let window = event.window
+            let delta = event.scrollingDeltaY
+            let precise = event.hasPreciseScrollingDeltas
+            let inverted = event.isDirectionInvertedFromDevice
+            let handled = MainActor.assumeIsolated {
+                self?.scrolled(in: window, delta: delta, precise: precise, inverted: inverted) ?? false
+            }
+            return handled ? nil : event
         }
         updateGlyph()
+    }
+
+    /// Scrolling over the moon changes brightness like the brightness keys, up for brighter: a mouse wheel's
+    /// notch is a whole step, a trackpad makes fine steps as the fingers move.
+    private func scrolled(in window: NSWindow?, delta: CGFloat, precise: Bool, inverted: Bool) -> Bool {
+        guard let window, window === statusItem.button?.window else { return false }
+        // The way the fingers or the wheel actually went, whatever the scroll direction setting.
+        let movement = inverted ? -delta : delta
+        if precise {
+            let fineStep: CGFloat = 6
+            scrollDistance += movement
+            while abs(scrollDistance) >= fineStep {
+                let up = scrollDistance > 0
+                scrollDistance -= up ? fineStep : -fineStep
+                onScroll(up, true)
+            }
+        } else if movement != 0 {
+            onScroll(movement > 0, false)
+        }
+        return true
     }
 
     var isShown: Bool { panel.isVisible }
@@ -149,13 +184,19 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func frameBelowStatusItem(size: NSSize) -> NSRect {
-        guard let button = statusItem.button, let window = button.window else {
+        let anchor = statusItem.button.flatMap { button in
+            button.window.map { $0.convertToScreen(button.convert(button.bounds, to: nil)) }
+        }
+        // No moon to hang from (the menu bar is full, or behind the notch, and macOS hid it; the Open Luna
+        // shortcut still works): the top right of the main screen, like Control Center.
+        guard let anchor, let window = statusItem.button?.window, window.isVisible,
+            NSScreen.screens.contains(where: { $0.frame.intersects(anchor) })
+        else {
             let screen = NSScreen.main?.visibleFrame ?? .zero
             return NSRect(
                 x: screen.maxX - size.width - 8 + Metrics.panelMargin,
                 y: screen.maxY - size.height - 6 + Metrics.panelMargin, width: size.width, height: size.height)
         }
-        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
         let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? anchor
         // Place the glass itself (inside the margin) 6 pt under the menu bar and 8 pt from the screen's edges.
         let margin = Metrics.panelMargin

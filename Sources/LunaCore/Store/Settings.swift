@@ -69,7 +69,7 @@ public struct KeyCombo: Codable, Equatable, Hashable, Sendable {
 }
 
 public enum ShortcutAction: String, Codable, CaseIterable, Sendable {
-    case brightnessUp, brightnessDown, toggleXDR, toggleCorners
+    case brightnessUp, brightnessDown, toggleXDR, toggleCorners, openPanel
 }
 
 public struct SavedLocation: Codable, Equatable, Sendable {
@@ -122,6 +122,17 @@ public final class AppSettings {
         location = load("location", nil)
         shortcuts = load("shortcuts", [:])
         disabledDisplays = load("disabledDisplays", [])
+    }
+
+    /// Gives `action` a shortcut (nil removes it). A key combination does one thing: another action that had it
+    /// loses it.
+    public func setShortcut(_ combo: KeyCombo?, for action: ShortcutAction) {
+        var shortcuts = self.shortcuts
+        if let combo {
+            for (other, existing) in shortcuts where other != action && existing == combo { shortcuts[other] = nil }
+        }
+        shortcuts[action] = combo
+        self.shortcuts = shortcuts
     }
 
     private func save<T: Encodable>(_ value: T, _ key: String) {

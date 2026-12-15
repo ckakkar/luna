@@ -14,22 +14,35 @@ final class HotKeys {
     /// Paused while a shortcut is being recorded, so pressing an existing one records it instead of firing.
     var paused = false
 
+    /// Shortcuts macOS wouldn't register, usually because another app already uses the combination.
+    private(set) var unavailable: Set<ShortcutAction> = []
+    /// Called after `register`, so Settings can show which shortcuts didn't take.
+    var onRegistered: () -> Void = {}
+
     func register(_ shortcuts: [ShortcutAction: KeyCombo]) {
         installHandler()
         for ref in registered { UnregisterEventHotKey(ref) }
         registered.removeAll()
         actions.removeAll()
+        var failed: Set<ShortcutAction> = []
+        var taken: Set<KeyCombo> = []
         for (index, action) in ShortcutAction.allCases.enumerated() {
             guard let combo = shortcuts[action] else { continue }
             let id = EventHotKeyID(signature: 0x4C55_4E41, id: UInt32(index + 1))  // "LUNA"
             var ref: EventHotKeyRef?
-            if RegisterEventHotKey(combo.keyCode, combo.modifiers, id, GetApplicationEventTarget(), 0, &ref) == noErr,
+            if !taken.contains(combo),
+                RegisterEventHotKey(combo.keyCode, combo.modifiers, id, GetApplicationEventTarget(), 0, &ref) == noErr,
                 let ref
             {
                 registered.append(ref)
                 actions[id.id] = action
+                taken.insert(combo)
+            } else {
+                failed.insert(action)
             }
         }
+        unavailable = failed
+        onRegistered()
     }
 
     fileprivate func fire(_ id: UInt32) {
