@@ -76,8 +76,11 @@ public final class AutoBrightness {
 
     private func targets() -> [Display] {
         let source = settings.autoMode == .sync ? controller.syncSource : nil
-        // A display pushed into XDR or dimmed below 0% was put there on purpose; leave it be.
-        return controller.displays.filter { $0 !== source && $0.level.dim == 0 && $0.level.boost == 0 }
+        // A display pushed into XDR or dimmed below 0% was put there on purpose; leave it be. So is one just
+        // adjusted, until that adjustment is learned.
+        return controller.displays.filter {
+            $0 !== source && $0.level.dim == 0 && $0.level.boost == 0 && learnTasks[$0.id] == nil
+        }
     }
 
     private func follow(source value: Double) {
@@ -97,18 +100,22 @@ public final class AutoBrightness {
     /// moment they moved it.
     func userAdjusted(_ display: Display) {
         let mode = settings.autoMode
-        guard mode != .off, display !== controller.syncSource || mode == .sun, let input = currentInput else { return }
+        guard mode != .off, display !== controller.syncSource || mode == .sun else { return }
         learnTasks[display.id]?.cancel()
+        learnTasks[display.id] = nil
+        // Below 0% or in XDR is a choice auto brightness leaves alone, not a point on its curve.
+        guard let input = currentInput, display.level.dim == 0, display.level.boost == 0 else { return }
+        let chosen = display.level.brightness
         learnTasks[display.id] = Task { [weak self, weak display, learnDelay] in
             try? await Task.sleep(for: learnDelay)
-            guard !Task.isCancelled, let self, let display, self.settings.autoMode == mode,
-                self.controller.displays.contains(where: { $0 === display }),
-                display.level.dim == 0, display.level.boost == 0
-            else { return }
+            guard !Task.isCancelled, let self, let display else { return }
             self.learnTasks[display.id] = nil
+            guard self.settings.autoMode == mode, self.controller.displays.contains(where: { $0 === display }) else {
+                return
+            }
             switch mode {
-            case .sync: display.settings.syncCurve.learn(x: input, y: display.level.brightness)
-            case .sun: display.settings.sunCurve.learn(x: input, y: display.level.brightness)
+            case .sync: display.settings.syncCurve.learn(x: input, y: chosen)
+            case .sun: display.settings.sunCurve.learn(x: input, y: chosen)
             case .off: break
             }
         }
@@ -189,14 +196,34 @@ final class TimeZoneCities: Sendable {
     static let shared = TimeZoneCities()
 
     private let cities: [String: (latitude: Double, longitude: Double)]
+    /// Old names and the zones they now stand for (`L America/Los_Angeles US/Pacific` in tzdata.zi).
+    private let links: [String: String]
 
-    init(path: String = "/usr/share/zoneinfo/zone.tab") {
-        let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-        cities = Self.parse(text)
+    init(
+        path: String = "/usr/share/zoneinfo/zone.tab", linksPath: String = "/usr/share/zoneinfo/tzdata.zi"
+    ) {
+        cities = Self.parse((try? String(contentsOfFile: path, encoding: .utf8)) ?? "")
+        links = Self.parseLinks((try? String(contentsOfFile: linksPath, encoding: .utf8)) ?? "")
     }
 
     func coordinates(for identifier: String) -> (latitude: Double, longitude: Double)? {
-        cities[identifier]
+        var name = identifier
+        // Links normally point straight at a zone; a few hops at most, in case one points at another link.
+        for _ in 0..<4 {
+            if let city = cities[name] { return city }
+            guard let target = links[name] else { return nil }
+            name = target
+        }
+        return nil
+    }
+
+    static func parseLinks(_ text: String) -> [String: String] {
+        var links: [String: String] = [:]
+        for line in text.split(separator: "\n") where line.hasPrefix("L ") {
+            let fields = line.split(separator: " ")
+            if fields.count >= 3 { links[String(fields[2])] = String(fields[1]) }
+        }
+        return links
     }
 
     static func parse(_ text: String) -> [String: (latitude: Double, longitude: Double)] {
