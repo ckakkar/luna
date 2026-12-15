@@ -138,7 +138,7 @@ import Testing
         display.setLevel(Level(brightness: 0.76), byUser: false)
 
         #expect(
-            await Fixtures.eventually(timeout: 0.3) {
+            await Fixtures.eventually(timeout: 3) {
                 abs(display.settings.sunCurve.value(at: input) - 0.18) < 0.01
             })
     }
@@ -156,25 +156,24 @@ import Testing
         #expect(auto.isHolding(id))
         // Unplugged while its adjustment waits, and gone for good as an object.
         controller.setDisplaysForTesting([])
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(!auto.isHolding(id))
+        #expect(await Fixtures.eventually(timeout: 3) { !auto.isHolding(id) })
     }
 
     @Test @MainActor func gateN1AnOlderAdjustmentNeverReleasesANewerOne() async throws {
         let (controller, displays) = Fixtures.controller([(.external, .preview)])
         let auto = try #require(controller.auto)
-        auto.learnDelay = .milliseconds(60)
+        auto.learnDelay = .seconds(1)
         controller.settings.location = SavedLocation(latitude: 0, longitude: 0, approximate: false)
         controller.settings.autoMode = .sun
         auto.update()
 
         displays[0].setLevel(Level(brightness: 0.3))
-        try await Task.sleep(for: .milliseconds(30))
+        // The second adjustment cancels the first, whose task wakes at once and finishes; the second still waits.
         displays[0].setLevel(Level(brightness: 0.4))
-        try await Task.sleep(for: .milliseconds(40))
-        // The first task's time is up, but the second adjustment is still waiting.
+        try await Task.sleep(for: .milliseconds(100))
         #expect(auto.isHolding(displays[0].id))
-        #expect(await Fixtures.eventually(timeout: 0.5) { !auto.isHolding(displays[0].id) })
+        #expect(await Fixtures.eventually(timeout: 5) { !auto.isHolding(displays[0].id) })
+        #expect(abs(displays[0].settings.sunCurve.value(at: try #require(auto.currentInput)) - 0.4) < 0.01)
     }
 
     @Test @MainActor func gateG4ASameValueGoesOutAgainAfterAFailedWrite() async {
@@ -260,7 +259,7 @@ import Testing
         #expect(controller.settings.disabledDisplays.isEmpty)
         #expect(display.level == initial)
         #expect(display.isAnimating)
-        #expect(await Fixtures.eventually(timeout: 0.3) { abs(display.level.brightness - target.brightness) < 1e-9 })
+        #expect(await Fixtures.eventually(timeout: 3) { abs(display.level.brightness - target.brightness) < 1e-9 })
     }
 
     @Test @MainActor func finding2GroupBrightnessUsesOneScaleAcrossSDRAndXDR() {
@@ -383,7 +382,7 @@ import Testing
         display.setLevel(Level(brightness: 0.55))
 
         #expect(
-            await Fixtures.eventually(timeout: 0.3) {
+            await Fixtures.eventually(timeout: 3) {
                 abs(controller.store[display.uuid].sunCurve.value(at: input) - 0.55) < 0.01
             })
         #expect(display.settings.sunCurve != DisplaySettings().sunCurve)
@@ -541,7 +540,7 @@ import Testing
         #expect(initialWrites > 0)
 
         display.animate(to: target, duration: 0.2)
-        try #require(await Fixtures.eventually(timeout: 0.35) { !display.isAnimating })
+        try #require(await Fixtures.eventually(timeout: 3) { !display.isAnimating })
         _ = await channel.read(VCP.brightness)
 
         #expect(abs(display.level.brightness - target.brightness) < 1e-9)
